@@ -970,4 +970,75 @@ router.get('/season-type-audit', async (req: Request, res: Response) => {
   }
 });
 
+/**
+ * GET /api/admin/refresh-diagnostics
+ * Read-only. Answers "did the refresh run, when, and what did it do" —
+ * the refresh log, when predictions were actually written, and any past
+ * match still not marked final (a game whose box score was never ingested).
+ */
+router.get('/refresh-diagnostics', async (req: Request, res: Response) => {
+  try {
+    const log = await pool.query(`
+      SELECT refresh_date, refresh_timestamp, status,
+             games_fetched, stats_fetched, error_message
+      FROM data_refresh_log
+      ORDER BY refresh_timestamp DESC
+      LIMIT 12
+    `);
+
+    // When predictions were written, bucketed by the match date they cover.
+    // A gap here shows a slate that no run ever predicted.
+    const predictionWrites = await pool.query(`
+      SELECT
+        DATE(m.game_time AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata') as match_date_ist,
+        COUNT(DISTINCT m.id) as matches,
+        COUNT(p.id) as predictions,
+        MIN(p.prediction_date) as first_written,
+        MAX(p.prediction_date) as last_written
+      FROM matches m
+      LEFT JOIN predictions p ON p.match_id = m.id
+      WHERE m.game_time > NOW() - INTERVAL '6 days'
+        AND m.season_type = ANY($1::int[])
+      GROUP BY 1
+      ORDER BY 1
+    `, [PREDICTABLE_SEASON_TYPES]);
+
+    // Past games never finalised: their box score was never ingested, so
+    // those player stats are missing from every last-15 window.
+    const stuck = await pool.query(`
+      SELECT m.id, m.game_time, m.status,
+             ht.abbreviation as home, at.abbreviation as away,
+             (SELECT COUNT(*) FROM player_game_stats s WHERE s.match_id = m.id) as stat_rows
+      FROM matches m
+      JOIN teams ht ON m.home_team_id = ht.id
+      JOIN teams at ON m.away_team_id = at.id
+      WHERE m.game_time < NOW()
+        AND m.status <> 'final'
+        AND m.season_type = ANY($1::int[])
+      ORDER BY m.game_time DESC
+      LIMIT 40
+    `, [PREDICTABLE_SEASON_TYPES]);
+
+    res.json({
+      success: true,
+      nowUtc: new Date().toISOString(),
+      cron: '30 6 * * * UTC (12:00 noon IST)',
+      refreshLog: log.rows,
+      predictionWritesByMatchDate: predictionWrites.rows,
+      pastGamesNotFinal: {
+        count: stuck.rows.length,
+        note: 'game_time in the past but status <> final — box score never ingested',
+        rows: stuck.rows
+      }
+    });
+  } catch (error) {
+    console.error('Error reading refresh diagnostics:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Failed to read refresh diagnostics',
+      message: (error as Error).message
+    });
+  }
+});
+
 export default router;
