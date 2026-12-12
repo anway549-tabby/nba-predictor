@@ -149,19 +149,26 @@ export async function runDailyRefreshESPN(): Promise<DailyRefreshResult> {
     }
 
     // ============================================
-    // STEP 3: Fetch upcoming games (next 7 days starting from TOMORROW)
+    // STEP 3: Fetch upcoming games (7 IST days, starting from TOMORROW IST)
     // ============================================
-    // PRD: After 12:00 Noon IST refresh, today should not be available
-    // Schedule shows tomorrow + next 6 days = 7 days total
+    // PRD: After 12:00 Noon IST refresh, today should not be available.
+    // That rule is enforced by the query-time IST filters, not by this fetch.
     console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-    console.log('📅 STEP 3: Fetching Upcoming Games (Tomorrow + 6 Days)');
+    console.log('📅 STEP 3: Fetching Upcoming Games (7 IST Days)');
     console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n');
 
     const upcomingGames: any[] = [];
 
-    // Fetch games for the next 7 days starting from TOMORROW (daysAhead = 1)
-    // PRD: Today's games are not shown after noon refresh
-    for (let daysAhead = 1; daysAhead <= 7; daysAhead++) {
+    // ESPN's scoreboard is keyed to Eastern dates while the schedule is served
+    // on IST dates, and IST runs ~10.5h ahead of ET: the ET evening slate for
+    // "today" tips off at 22:00-04:00 UTC, which is already TOMORROW in IST.
+    // Starting this loop at daysAhead = 1 therefore skipped the entire first
+    // IST day — the 8 games the frontend defaults to and the only ones inside
+    // 24 hours — so it starts at 0 and runs one day long to cover 7 full IST
+    // days. Nothing here decides what users see: the PRD's "today is not
+    // available" rule is applied when the schedule is queried, where both
+    // /matches and /matches/dates filter on the IST date.
+    for (let daysAhead = 0; daysAhead <= 8; daysAhead++) {
       const targetDate = new Date();
       targetDate.setDate(targetDate.getDate() + daysAhead);
       const dateStr = targetDate.toISOString().split('T')[0];
