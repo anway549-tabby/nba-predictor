@@ -11,6 +11,7 @@ import { generatePredictionsForMatch, MatchNotPredictableError } from '../servic
 import { runMigrations } from '../db/migrations';
 import { syncRosters } from '../services/ingestion/syncRosters';
 import { backfillSeasonType } from '../services/ingestion/backfillSeasonType';
+import { probeESPNHosts } from '../services/ingestion/espnApiClient';
 import { PREDICTABLE_SEASON_TYPES } from '../types';
 
 const router = Router();
@@ -1036,6 +1037,36 @@ router.get('/refresh-diagnostics', async (req: Request, res: Response) => {
     res.status(500).json({
       success: false,
       error: 'Failed to read refresh diagnostics',
+      message: (error as Error).message
+    });
+  }
+});
+
+/**
+ * GET /api/admin/espn-probe?date=YYYY-MM-DD
+ * Report what ESPN returns to THIS host, per endpoint and header set.
+ *
+ * Read-only. Exists because an ESPN 403 is invisible from anywhere else —
+ * the same URLs answer 200 from a laptop, so the refresh log's "403" cannot
+ * be reproduced or ruled out locally. Run this to see whether the deployed
+ * egress is blocked, and if so whether another ESPN host still answers.
+ */
+router.get('/espn-probe', async (req: Request, res: Response) => {
+  try {
+    const date = (req.query.date as string) || new Date().toISOString().split('T')[0];
+    const results = await probeESPNHosts(date);
+
+    res.json({
+      success: true,
+      date,
+      proxyConfigured: Boolean(process.env.ESPN_PROXY_URL),
+      results
+    });
+  } catch (error) {
+    console.error('Error probing ESPN:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Failed to probe ESPN',
       message: (error as Error).message
     });
   }

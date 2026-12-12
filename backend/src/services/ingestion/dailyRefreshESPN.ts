@@ -69,19 +69,34 @@ export async function runDailyRefreshESPN(): Promise<DailyRefreshResult> {
     console.log('📊 STEP 1: Fetching Completed Games (Yesterday)');
     console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n');
 
-    const allCompletedGames = await fetchCompletedGames(yesterdayStr);
+    // Yesterday's box scores are isolated from the rest of the job on purpose.
+    // This call used to throw straight out of runDailyRefreshESPN, so once ESPN
+    // began answering 403 on 2026-12-03 STEP 3 was skipped too: the upcoming
+    // schedule went stale for ten days and the frontend showed no matches at
+    // all. Yesterday can be backfilled later; the schedule is what users see,
+    // so it must still be fetched.
+    let completedGames: any[] = [];
 
-    // Filter out All-Star / exhibition games
-    const completedGames = allCompletedGames.filter(g =>
-      isNBATeam(g.homeTeam.abbreviation) && isNBATeam(g.awayTeam.abbreviation)
-    );
-    const skippedCompleted = allCompletedGames.length - completedGames.length;
-    if (skippedCompleted > 0) console.log(`⏭️  Skipped ${skippedCompleted} non-NBA game(s) (All-Star/exhibition)\n`);
+    try {
+      const allCompletedGames = await fetchCompletedGames(yesterdayStr);
 
-    console.log(`✓ Found ${completedGames.length} completed NBA games from yesterday\n`);
+      // Filter out All-Star / exhibition games
+      completedGames = allCompletedGames.filter(g =>
+        isNBATeam(g.homeTeam.abbreviation) && isNBATeam(g.awayTeam.abbreviation)
+      );
+      const skippedCompleted = allCompletedGames.length - completedGames.length;
+      if (skippedCompleted > 0) console.log(`⏭️  Skipped ${skippedCompleted} non-NBA game(s) (All-Star/exhibition)\n`);
 
-    if (completedGames.length === 0) {
-      console.log('ℹ️  No completed games to process\n');
+      console.log(`✓ Found ${completedGames.length} completed NBA games from yesterday\n`);
+
+      if (completedGames.length === 0) {
+        console.log('ℹ️  No completed games to process\n');
+      }
+    } catch (error) {
+      const errorMsg = `Failed to fetch completed games for ${yesterdayStr}: ${(error as Error).message}`;
+      console.error(`Could not fetch yesterday's games: ${errorMsg}`);
+      console.error('Continuing to the upcoming schedule, which matters more to the frontend.');
+      result.errors.push(errorMsg);
     }
 
     // ============================================

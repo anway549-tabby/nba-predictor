@@ -32,19 +32,36 @@ export default function Home() {
 
   // Set default date and minimum date based on IST time
   useEffect(() => {
-    // Get current time in IST
+    // The schedule is keyed to IST dates (the backend filters on
+    // `game_time AT TIME ZONE 'Asia/Kolkata'`), so the date must be read off
+    // the IST calendar directly. Deriving it via toISOString() shifts back to
+    // UTC and lands a day early for every IST wall-clock time before 05:30.
     const now = new Date();
-    const istTime = new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
-    const currentHour = istTime.getHours();
+    const istParts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      // h23 rather than hour12:false — some ICU builds render midnight as 24.
+      hourCycle: 'h23'
+    }).formatToParts(now);
 
-    // If after 12:00 Noon IST, use tomorrow; otherwise use today
-    let targetDate = new Date(istTime);
-    if (currentHour >= 12) {
-      // After noon, default to tomorrow
-      targetDate.setDate(targetDate.getDate() + 1);
-    }
+    const part = (type: string) => istParts.find(p => p.type === type)!.value;
+    const istHour = parseInt(part('hour'), 10);
 
-    const dateStr = targetDate.toISOString().split('T')[0];
+    // After the 12:00 Noon IST refresh, today's games are no longer offered
+    // (PRD) — the schedule starts from tomorrow.
+    const dayOffset = istHour >= 12 ? 1 : 0;
+
+    // Add the offset in UTC, where no DST or offset change can move the date.
+    const target = new Date(Date.UTC(
+      parseInt(part('year'), 10),
+      parseInt(part('month'), 10) - 1,
+      parseInt(part('day'), 10) + dayOffset
+    ));
+
+    const dateStr = target.toISOString().split('T')[0];
     setMinDate(dateStr);
     setDate(dateStr);
   }, []);
