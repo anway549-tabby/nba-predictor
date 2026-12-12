@@ -53,8 +53,8 @@ function run(): void {
 
   // --- Thresholds are locked by the PRD ---------------------------------
   console.log('== PRD constants (LOCKED) ==');
-  check('points thresholds are 30/25/20/15/10 high->low',
-    JSON.stringify(THRESHOLDS.points) === JSON.stringify([30, 25, 20, 15, 10]));
+  check('points thresholds are 30/25/20/15/10/5 high->low',
+    JSON.stringify(THRESHOLDS.points) === JSON.stringify([30, 25, 20, 15, 10, 5]));
   check('rebounds thresholds are 12/10/8/6/4 high->low',
     JSON.stringify(THRESHOLDS.rebounds) === JSON.stringify([12, 10, 8, 6, 4]));
   check('assists thresholds are 10/8/6/4/2 high->low',
@@ -92,12 +92,41 @@ function run(): void {
   check('15 games at 31 -> highest threshold 30', out.pointsThreshold === 30,
     `got ${out.pointsThreshold}`);
 
-  // Nothing qualifies -> null, not 0.
+  // Nothing qualifies -> null, not 0. 4 is below the lowest rung (5+).
   out = generatePrediction({
     playerId: 1, matchId: 1, last15Games: games(Array(15).fill(4))
   });
   check('15 games at 4 points -> no points prop (null)', out.pointsThreshold === null,
     `got ${out.pointsThreshold}`);
+
+  // The 5+ rung: reached only when 10+ fails, and inclusive like the rest.
+  out = generatePrediction({
+    playerId: 1, matchId: 1, last15Games: games(Array(15).fill(5))
+  });
+  check('15 games at 5 points -> points 5 (lowest rung, inclusive)',
+    out.pointsThreshold === 5, `got ${out.pointsThreshold}`);
+
+  // 9 clears 5+ in all 15 but 10+ in none, so it must not report 10.
+  out = generatePrediction({
+    playerId: 1, matchId: 1, last15Games: games(Array(15).fill(9))
+  });
+  check('15 games at 9 points -> points 5, not 10', out.pointsThreshold === 5,
+    `got ${out.pointsThreshold}`);
+
+  // Adding 5+ must not pull anything down: 10+ still wins when it qualifies.
+  out = generatePrediction({
+    playerId: 1, matchId: 1, last15Games: games(Array(15).fill(10))
+  });
+  check('15 games at 10 points -> still points 10, not 5',
+    out.pointsThreshold === 10, `got ${out.pointsThreshold}`);
+
+  // Below the qualifying count at 10+, the ladder drops to 5+ rather than null.
+  out = generatePrediction({
+    playerId: 1, matchId: 1,
+    last15Games: games([...Array(13).fill(12), 6, 6])
+  });
+  check('13 of 15 at 10+ but all 15 at 5+ -> points 5',
+    out.pointsThreshold === 5, `got ${out.pointsThreshold}`);
 
   // "15+ means >= 15" — exactly on the line counts.
   out = generatePrediction({

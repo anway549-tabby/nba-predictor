@@ -30,9 +30,20 @@ export interface PredictionOutput {
   gamesAnalyzed: number;
 }
 
-// Prediction thresholds (as per PRD - DO NOT MODIFY)
+// Prediction thresholds. Each ladder is ordered highest to lowest, because
+// evaluateThreshold() walks it in order and returns the FIRST rung that clears
+// 14 of 15 — so the order is what makes "highest qualifying threshold wins"
+// true. Keep them descending.
+//
+// The PRD froze these ladders ("Do NOT change thresholds"), so a rung is only
+// added on an explicit decision:
+//   points 5+ — added 2026-12-12 at the owner's request, extending the ladder
+//   downward with no change to the logic. It only ever fires for a player who
+//   failed 10+ in 14 of 15, where the output used to be null: before this,
+//   245 of the 280 player rows on a typical slate had no points prop at all.
+//   Nothing above 10+ moves.
 export const THRESHOLDS = {
-  points: [30, 25, 20, 15, 10],
+  points: [30, 25, 20, 15, 10, 5],
   rebounds: [12, 10, 8, 6, 4],
   assists: [10, 8, 6, 4, 2]
 } as const;
